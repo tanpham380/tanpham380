@@ -1,6 +1,6 @@
 ### 📌 Overview
 
-This repository serves as a comprehensive portfolio of my real-world engineering experience, documenting production-grade architectures, battle-tested network topologies, virtualized systems, and automated DevOps workflows that I have designed, implemented, and operated in enterprise environments.
+This folder documents real network, virtualization, and DevOps work I have built, debugged, and operated.
 
 ---
 
@@ -325,7 +325,7 @@ interface GigabitEthernet1/0/24
  spanning-tree recovery interval 300      ! Recover after 5 minutes (300 seconds)
 ```
 
-##### Battle-Tested Spanning Tree Diagnostics & Fiber Failover Safeguards (CLI Debugging & Recovery Protocol)
+##### Spanning Tree Diagnostics & Fiber Failover (CLI Debugging & Recovery)
 
 When a Layer 2 Loop or Broadcast Storm occurs, the switch's CPU spikes to 99-100% and MAC tables flap constantly, paralyzing the network. Use the following commands and procedures on the Cisco Switch CLI to diagnose and recover:
 
@@ -338,7 +338,7 @@ When a Layer 2 Loop or Broadcast Storm occurs, the switch's CPU spikes to 99-100
   ```bash
   Switch# terminal no monitor
   ```
-- **Logging Level**: Configure the logging level to debugging to capture comprehensive details:
+- **Logging Level**: Configure the logging level to debugging to capture full details:
   ```cisco
   Switch(config)# logging monitor debugging
   Switch(config)# logging console debugging
@@ -417,7 +417,7 @@ When a Layer 2 Loop or Broadcast Storm occurs, the switch's CPU spikes to 99-100
 
 ###### 4. Trunk and Fiber Protection (Root Guard & Loop Guard)
 
-To protect the topology from STP instability and unidirectional link failures, Cisco switches support three crucial security mechanisms.
+To protect the topology from STP instability and unidirectional link failures, Cisco switches support three security mechanisms.
 
 > [!WARNING]
 > **Design Note (Mutual Exclusion Rule)**: `Root Guard` and `Loop Guard` **cannot** be enabled simultaneously on the same port because they serve completely opposite roles:
@@ -868,11 +868,11 @@ Diagnosing and resolving a Layer 2/Layer 3 inconsistency where a single MAC addr
 
 ##### Problem / Scenario & Solution
 **Problem:** A single MAC address `0050.5680.13d7` was observed behind two different IPs on two different core switches:
-- On `SW-CORE-MTT-HS`, IP `192.168.1.223` mapped to MAC `0050.5680.13d7`.
-- On `Core-SW-HNAAu`, IP `192.168.1.123` mapped to the **same** MAC `0050.5680.13d7`, while `192.168.1.223` there mapped to a **different** MAC `0050.5680.ebc9`.
-- Running `traceroute 192.168.1.223` from `SW-CORE-MTT-HS` unexpectedly jumped to hop `.123` instead of `.223`.
+- On `Core-SW-Secondary`, IP `192.168.1.223` mapped to MAC `0050.5680.13d7`.
+- On `Core-SW-HO`, IP `192.168.1.123` mapped to the **same** MAC `0050.5680.13d7`, while `192.168.1.223` there mapped to a **different** MAC `0050.5680.ebc9`.
+- Running `traceroute 192.168.1.223` from `Core-SW-Secondary` unexpectedly jumped to hop `.123` instead of `.223`.
 
-**Solution:** The root cause was traced to the following behavior. When `SW-CORE-MTT-HS` sends a probe toward MAC `0050.5680.13d7`, the device actually owning that MAC has `192.168.1.123` configured on its network card (as seen by `Core-SW-HNAAu`). Upon receiving an ICMP packet with TTL=1, that device replies with an ICMP *Time Exceeded* using its **real source IP `192.168.1.123`**, which is why traceroute reports hop 1 as `.123`.
+**Solution:** The root cause was traced to the following behavior. When `Core-SW-Secondary` sends a probe toward MAC `0050.5680.13d7`, the device actually owning that MAC has `192.168.1.123` configured on its network card (as seen by `Core-SW-HO`). Upon receiving an ICMP packet with TTL=1, that device replies with an ICMP *Time Exceeded* using its **real source IP `192.168.1.123`**, which is why traceroute reports hop 1 as `.123`.
 
 ##### Scenario Flow Diagram
 The diagram below models the two-switch view of the same physical device and how Proxy ARP / stale ARP cache produces the misleading traceroute hop:
@@ -885,45 +885,45 @@ graph TD
     classDef action fill:#e8f5e9,stroke:#2e7d32,stroke-width:1px;
 
     %% The two core switches observing the same device differently
-    SW_MTT["SW-CORE-MTT-HS<br/>(ARP cache: .223 → 0050.5680.13d7)"]:::switch
-    SW_HNAAu["Core-SW-HNAAu<br/>(ARP cache: .123 → 0050.5680.13d7)<br/>(.223 → 0050.5680.ebc9)"]:::switch
+    SW_SEC["Core-SW-Secondary<br/>(ARP cache: .223 → 0050.5680.13d7)"]:::switch
+    SW_HO["Core-SW-HO<br/>(ARP cache: .123 → 0050.5680.13d7)<br/>(.223 → 0050.5680.ebc9)"]:::switch
 
     %% The single physical VM behind both MAC/IP views
     VM["VM Router/Firewall (VMware)<br/>Real MAC: 0050.5680.13d7<br/>Configured IP: 192.168.1.123<br/>Proxy ARP: ENABLED"]:::vm
 
     %% IP / ARP interactions
-    ARP1["SW-CORE-MTT-HS sends ARP request for 192.168.1.223"]:::action
+    ARP1["Core-SW-Secondary sends ARP request for 192.168.1.223"]:::action
     Proxy["VM answers with Proxy ARP:<br/>returns its own MAC 0050.5680.13d7"]:::action
-    Probe["SW-CORE-MTT-HS sends traceroute probe (ICMP TTL=1) to MAC 0050.5680.13d7"]:::action
+    Probe["Core-SW-Secondary sends traceroute probe (ICMP TTL=1) to MAC 0050.5680.13d7"]:::action
     TimeEx["VM replies ICMP Time Exceeded<br/>from real source IP 192.168.1.123"]:::action
 
     %% Connections
-    SW_MTT -->|Stale/Proxy ARP entry| VM
-    SW_HNAAu -->|Real ARP entry| VM
-    SW_MTT -->|1| ARP1
+    SW_SEC -->|Stale/Proxy ARP entry| VM
+    SW_HO -->|Real ARP entry| VM
+    SW_SEC -->|1| ARP1
     ARP1 -->|2| Proxy
-    Proxy -->|MAC 0050.5680.13d7 cached| SW_MTT
-    SW_MTT -->|3| Probe
+    Proxy -->|MAC 0050.5680.13d7 cached| SW_SEC
+    SW_SEC -->|3| Probe
     Probe -->|4 ICMP TTL=1| VM
-    VM -->|5 ICMP Time Exceeded (Src=.123)| TimeEx
-    TimeEx -. "traceroute hop 1 shows .123" .-> SW_MTT
+    VM -->|"5 ICMP Time Exceeded (Src=.123)"| TimeEx
+    TimeEx -. "traceroute hop 1 shows .123" .-> SW_SEC
 
     style VM fill:#f3e5f5,stroke:#8e24aa,stroke-width:2px;
 ```
 
 ##### Possible Real-World Causes
-1. **Proxy ARP on the `.123` device:** The device at `192.168.1.123` (typically a virtualized Router/Firewall on VMware) has **Proxy ARP** enabled. When `SW-CORE-MTT-HS` sends an ARP request for `.223`, the `.123` device answers with its own MAC `0050.5680.13d7`.
-2. **Stale ARP cache on `SW-CORE-MTT-HS`:** The ARP cache retained an old entry (`Age = 176 min`) and had not yet refreshed to the new MAC `0050.5680.ebc9`.
+1. **Proxy ARP on the `.123` device:** The device at `192.168.1.123` (typically a virtualized Router/Firewall on VMware) has **Proxy ARP** enabled. When `Core-SW-Secondary` sends an ARP request for `.223`, the `.123` device answers with its own MAC `0050.5680.13d7`.
+2. **Stale ARP cache on `Core-SW-Secondary`:** The ARP cache retained an old entry (`Age = 176 min`) and had not yet refreshed to the new MAC `0050.5680.ebc9`.
 3. **IP conflict or Alias IP:** The device with MAC `0050.5680.13d7` has multiple secondary/virtual IPs configured, including both `.123` and `.223`.
 
 ##### Resolution & Verification Steps
-**Step 1: Clear the ARP cache on `SW-CORE-MTT-HS` to relearn**
+**Step 1: Clear the ARP cache on `Core-SW-Secondary` to relearn**
 ```text
 clear ip arp 192.168.1.223
 clear ip arp 192.168.1.123
 ```
 
-**Step 2: Ping from `SW-CORE-MTT-HS` and re-check the MAC**
+**Step 2: Ping from `Core-SW-Secondary` and re-check the MAC**
 ```text
 ping 192.168.1.223
 show ip arp 192.168.1.223
@@ -932,10 +932,239 @@ show ip arp 192.168.1.223
 ##### Technical Details
 | Symptom | Observed Behavior | Likely Root Cause |
 | :--- | :--- | :--- |
-| Same MAC behind two IPs | `0050.5680.13d7` seen for both `.223` (on MTT-HS) and `.123` (on HNAAu) | Proxy ARP or Alias/Secondary IP assignment |
+| Same MAC behind two IPs | `0050.5680.13d7` seen for both `.223` (on `Core-SW-Secondary`) and `.123` (on `Core-SW-HO`) | Proxy ARP or Alias/Secondary IP assignment |
 | Traceroute jumps to `.123` | ICMP Time Exceeded sourced from `.123` | Device replies with its real configured source IP |
 | Stale MAC entry | ARP `Age = 176 min` not refreshed | Stale ARP cache; needs manual clear |
 | IP conflict | One MAC serving multiple IPs | Secondary/Virtual IP or genuine IP conflict |
+
+---
+
+#### 1.7. Inter-VLAN / Multi-Site Connectivity Loss from Asymmetric Routing (Cisco Core – UniFi WiFi)
+
+##### Use Case
+Restoring end-to-end management reachability from the Head Office core switch to branch UniFi Access Points (VLAN 9) across a multi-site Cisco Catalyst L2/L3 network without disrupting active wireless users during remediation.
+
+##### Problem / Scenario & Solution
+**Problem:** Pinging the branch UniFi APs (`172.18.9.11`–`.23`) from `Core-SW-HO` (`192.168.1.x`) failed (`traceroute` stopped at Hop 1 `192.168.1.10`), even though pinging directly from `Core-SW-3750-HO` (`192.168.1.10`) succeeded `5/5`, and the branch switch (`172.18.9.200`) in the same VLAN 9 remained reachable from every VLAN. Standard troubleshooting initially looked healthy across trunking, MAC learning, and ACLs.
+
+Using extended pings with explicit `source` interfaces isolated the issue: any source IP **inside `172.18.9.0/24`** (`172.18.9.1`, `172.18.9.200`) succeeded, while every **other subnet** (`192.168.1.10`, `172.18.144.x`, `192.168.208.1`) dropped `0/5`. Inspecting the DHCP superscope (VLAN 8 & 9 on `192.168.1.252`) uncovered **two active gateways in VLAN 9**:
+- `172.18.9.1` — SVI on `Core-SW-3750-HO` (used for internal L3 routing)
+- `172.18.9.254` — `Secondary-GW` (Default Gateway distributed to APs via DHCP Option 003)
+
+This caused **Asymmetric Routing**: inbound packets from `Core-SW-HO` entered `Core-SW-3750-HO` (`172.18.9.1`) and reached the APs directly at L2, bypassing `172.18.9.254`. Return traffic from the APs followed DHCP Option 003 to `172.18.9.254` and was dropped (stateful inspection drop without a matching forward session, or missing return route).
+
+**Solution:** Enforce a single symmetric routing path for VLAN 9 (accepting a brief AP DHCP renew window during cutover):
+- **Option A:** Change DHCP Option 003 (Default Gateway) for VLAN 9 to `172.18.9.1` so `Core-SW-3750-HO` serves as the unified gateway and routes onward to `Secondary-GW`.
+- **Option B:** Keep `172.18.9.254` as the sole gateway, remove the `172.18.9.1` SVI bypass on `Core-SW-3750-HO`, and route both directions through `Secondary-GW`.
+
+When refreshing AP DHCP leases via CLI (`shutdown` → wait 10s → `no shutdown`), apply a **staged single-port rollout** starting on `Gi1/0/7` (AP `.13`) to verify reachability before bouncing `Gi1/0/5` and `Gi1/0/6`.
+
+##### Architecture Diagram (Broken Asymmetric Flow vs. Symmetric Fix)
+```mermaid
+graph TD
+    classDef edge fill:#e1f5fe,stroke:#0288d1,stroke-width:2px
+    classDef firewall fill:#ffebee,stroke:#c62828,stroke-width:2px
+    classDef service fill:#f3e5f5,stroke:#8e24aa,stroke-width:2px
+    classDef wan fill:#fff9c4,stroke:#fbc02d,stroke-width:1px
+    classDef compute fill:#e8f5e9,stroke:#2e7d32,stroke-width:1px
+    classDef branch fill:#efebe9,stroke:#4e342e,stroke-width:1px
+
+    subgraph HO["Head Office - L3 Core"]
+        CORE_HO["Core-SW-HO (192.168.1.x)"]:::edge
+        CORE_3750["Core-SW-3750-HO (Gi1/0/48: 192.168.1.10 / Vlan9: 172.18.9.1)"]:::edge
+        DHCP["DHCP Server (192.168.1.252 - Superscope VLAN 8, 9)"]:::service
+        SEC_GW["Secondary-GW (172.18.9.254 - DHCP Option 003)"]:::firewall
+    end
+
+    subgraph TRANSPORT["HO - Branch Trunk (RTT ~8-9 ms)"]
+        TRUNK["Trunk Allowed VLAN 9, 144"]:::wan
+    end
+
+    subgraph BR["Branch Site"]
+        BR_SW["Branch-SW (Gi1/0/24 Uplink / Vlan9: 172.18.9.200 / Vlan144: 172.18.144.2)"]:::edge
+        APS["UniFi APs - VLAN 9 (.11, .12, .13, .23)"]:::branch
+        DROP["Reply DROPPED (No Forward Session / Missing Return Route)"]:::firewall
+    end
+
+    CORE_HO -->|1. Request from 192.168.1.x| CORE_3750
+    CORE_3750 -->|2. Forwarded via SVI 172.18.9.1| TRUNK
+    TRUNK -->|3. L2 Trunk| BR_SW
+    BR_SW -->|4. Gi1/0/5, Gi1/0/7, Po2 - Native VLAN 9| APS
+    CORE_3750 -.->|ip helper-address| DHCP
+    APS ==>|5. Reply via DHCP GW 172.18.9.254| SEC_GW
+    SEC_GW ==>|6. Asymmetric drop| DROP
+```
+
+##### Packet Flow Comparison (Sequence)
+```mermaid
+sequenceDiagram
+    autonumber
+    participant HO as Core-SW-HO (192.168.1.x)
+    participant C3750 as Core-SW-3750-HO (172.18.9.1)
+    participant AP as UniFi AP (172.18.9.13)
+    participant GW as Secondary-GW (172.18.9.254)
+
+    Note over HO, GW: BROKEN PATH (Dual Gateway Asymmetric Routing)
+    HO->>C3750: ICMP Echo Request (dst 172.18.9.13)
+    C3750->>AP: Direct L2 delivery via SVI 172.18.9.1 (bypasses Secondary-GW)
+    AP->>GW: ICMP Echo Reply sent to DHCP Option 003 (172.18.9.254)
+    GW--xHO: DROPPED (stateful mismatch / missing return route)
+
+    Note over HO, GW: FIXED PATH (Option A - Unified Gateway 172.18.9.1)
+    HO->>C3750: ICMP Echo Request (dst 172.18.9.13)
+    C3750->>AP: Forwarded via 172.18.9.1
+    AP-->>C3750: ICMP Echo Reply via unified GW 172.18.9.1
+    C3750-->>HO: ICMP Echo Reply delivered (Symmetric)
+```
+
+##### Diagnostic Evidence
+| Source (Ping / SSH Test) | Destination | Result | Technical Finding |
+| :--- | :--- | :--- | :--- |
+| `Core-SW-HO` (`192.168.1.x`) | `172.18.9.13` (AP) | **FAIL (0/5)** | `traceroute` stopped at Hop 1 (`192.168.1.10`) |
+| `Core-SW-3750-HO` (default `172.18.9.1`) | `172.18.9.13` (AP) | **PASS (5/5)** | Same subnet (VLAN 9) — L2 reply bypasses gateway |
+| `Core-SW-3750-HO` (`src 192.168.1.10` / `vlan144` / `vlan208`) | `172.18.9.11`, `.13` (AP) | **FAIL (0/5)** | Cross-subnet — AP routes reply via `172.18.9.254` and drops |
+| `Core-SW-3750-HO` (`src 192.168.1.10` / `vlan144`) | `172.18.9.200` (`Branch-SW`) | **PASS (5/5)** | Proves L2/L3 switch trunks are clean; no ACL/VACL block |
+| `Branch-SW` (`src vlan 9` vs `src vlan 144`) | `172.18.9.13`, `.23` (AP) | **VLAN 9 PASS / VLAN 144 FAIL** | Confirms failure is strictly on the AP return path (gateway) |
+| `Core-SW-3750-HO` / `Branch-SW` SSH | `172.18.9.13` (TCP 22) | **Aborted: error status 0** | Legacy Cisco IOS SSH client KEX/cipher mismatch with modern UniFi firmware |
+
+##### Technical Details
+| Component | Choice / State | Why / Constraint |
+| :--- | :--- | :--- |
+| **Core L3 Switch (`Core-SW-3750-HO`)** | Cisco Catalyst 3750 (`Vlan 9: 172.18.9.1/24`, `Vlan 144: 172.18.144.1/24`, `Vlan 208: 192.168.208.1/24`) | Held SVI bypass in VLAN 9 while forwarding DHCP requests via `ip helper-address 192.168.1.252` |
+| **Branch Switch (`Branch-SW`)** | Uplink `Gi1/0/24` (trunk `9,144`), Default GW `172.18.145.254` | Downlink AP ports (`Gi1/0/5` `.11`, `Gi1/0/7` `.13`, `Po2` `.12`) use `native vlan 9` + `allowed vlan 9,144` |
+| **DHCP Superscope** | `192.168.1.252` (VLAN 8 & 9) | Distributed Option 003 gateway `172.18.9.254`, conflicting with SVI `172.18.9.1` |
+| **Staged AP Refresh** | Bounce `Gi1/0/7` first (`shutdown`, wait 10s, `no shutdown`) | Verified DHCP/routing recovery on one AP before touching `Gi1/0/5` and `Gi1/0/6` |
+| **SSH Access Workaround** | Jump host/VM in management VLAN | Catalyst 3750/2960 IOS only supports legacy SHA1/CBC SSH algorithms rejected by UniFi AP firmware |
+
+##### Key Takeaways
+- **Default `ping` hides asymmetric paths:** Always run Extended Ping with explicit `source` IPs when isolating inter-VLAN or multi-site failures.
+- **One gateway per broadcast domain:** Two active gateways in the same VLAN break symmetric routing and trigger stateful drops even when forward routes look correct.
+- **OS differences (Proxy ARP):** Cisco IOS L2 switches may still reply cross-subnet via Proxy ARP (creating a false sense of health on VLAN 9), whereas Linux-based UniFi APs strictly require a working default gateway.
+- **Legacy IOS SSH compatibility:** Use a modern jump host in the management VLAN when managing newer Linux/UniFi devices instead of initiating SSH from older Catalyst switches.
+
+---
+
+#### 1.8. FortiGate-800D Multi-WAN Audit: Fake SD-WAN Bandwidth, Dead PPPoE Links, and Unlicensed Speed Testing
+
+Took over a standalone `FortiGate-800D` (`v7.2.13 build1762`) handling 6 WAN members (`wan1` 150M, `wan2` 500M, `port1` 150M, plus three PPPoE links on `port2`, `port3`, `port4`) and routing internal RFC1918 supernets behind a Core L3 switch (`192.168.10.20`). No active FortiGuard license (`Web-filter`, `Antispam`, `Virus Outbreak Prevention` all show `Disable`; AV/IPS signatures stuck on 2015–2018 base DBs).
+
+##### What the live `diagnose` output showed
+
+```text
+diagnose sys sdwan health-check
+  wan2  (500M)  : alive | loss 0.0% | lat 23.75 ms | jitter 0.11 ms | bw-up 994605 / bw-dw 928815 kbps
+  port1 (150M)  : alive | loss 2.0% | lat 27.32 ms | jitter 0.18 ms | bw-up 995837 / bw-dw 954670 kbps
+  port3 (PPPoE) : alive | loss 0.0% | lat 31.36 ms | jitter 1.12 ms | bw-up 994078 / bw-dw 913869 kbps
+  wan1  (150M)  : alive | loss 3.0% | lat 23.43 ms | jitter 0.32 ms | bw-up 991599 / bw-dw 932974 kbps
+  port2 (PPPoE) : dead  | loss 100%
+  port4 (PPPoE) : dead  | loss 100%
+
+get system performance status
+  CPU: 97% idle (2% softirq) | Mem: 28.9% used (8.18 GB total)
+  Traffic: 344 Mbps avg / 523 Mbps peak | Sessions: ~20,128 avg / 22,476 peak
+  NPU sessions: 0 avg / 0 max | nTurbo sessions: 0 avg / 0 max
+```
+
+Three problems stood out immediately:
+
+| Finding | Evidence | Why it hurts |
+| --- | --- | --- |
+| SD-WAN reports fake ~1 Gbps free bandwidth | `wan1`/`port1` (150M) and `wan2` (500M) all show `bw-up/dw` ~914–996 Mbps because physical links negotiate `1000Mbps` and `inbandwidth`/`outbandwidth` are unset | SD-WAN cannot tell a 150M link from a 500M link, and `ALL_Lan` runs unweighted `round-robin` across them |
+| Two PPPoE links are down silently | `port2` and `port4` show `status: down` (100% loss); SD-WAN rule `5` (`priority-members 7` = `port4`) logs `Service disabled caused by no outgoing path` | Traffic pinned to `port4` has no egress; VIPs bound to `port2` fail |
+| 0 NPU hardware-offloaded sessions | Policy `11` (`LAN -> virtual-wan-link`) sets `auto-asic-offload disable`; performance output shows `NPU sessions: 0` at 344–523 Mbps | Every staff session runs on CPU instead of NP6 ASIC (CPU is still 97% idle for now, but leaves zero ASIC benefit at peaks) |
+
+Other config hygiene items worth fixing:
+- `wan1` enables `https` on WAN, `port6` (`role wan`) enables `http`/`https`/`ssh`, and `LAN` enables cleartext `http`.
+- Inbound policies (`service "ALL"`, `srcaddr "all"`) expose TCP `3306` (database) and `22222 -> 22` (SSH with `set nat enable`, which masks client source IPs in server logs).
+- SD-WAN rules `3` and `4` are identical duplicates (matching the same partner API destination and `whatismyipaddress.com`).
+- Static route `192.168.10.0/24 via 192.168.10.20` is shadowed by the directly connected `LAN` subnet (`192.168.10.10/24`).
+
+```mermaid
+graph TD
+    classDef edge fill:#e1f5fe,stroke:#0288d1,stroke-width:2px
+    classDef firewall fill:#ffebee,stroke:#c62828,stroke-width:2px
+    classDef wan fill:#fff9c4,stroke:#fbc02d,stroke-width:1px
+    classDef service fill:#f3e5f5,stroke:#8e24aa,stroke-width:2px
+
+    CORE["Core L3 Switch (192.168.10.20)"]:::edge
+    FGT["FortiGate-800D (v7.2.13, standalone, 0 NPU sessions)"]:::firewall
+
+    subgraph ALIVE["Alive WANs (4/6 - round-robin)"]
+        W2["wan2 - 500M (0% loss)"]:::wan
+        W1["wan1 - 150M (3% loss)"]:::wan
+        P1["port1 - 150M (2% loss)"]:::wan
+        P3["port3 - PPPoE (0% loss)"]:::wan
+    end
+
+    subgraph DEAD["Dead WANs (2/6 - 100% loss)"]
+        P2["port2 - PPPoE (down)"]:::firewall
+        P4["port4 - PPPoE (down)"]:::firewall
+    end
+
+    IPERF["Self-hosted iperf3 server (TCP 5201)"]:::service
+
+    CORE -->|1. LAN 192.168.10.10| FGT
+    FGT -->|2. Unweighted round-robin| ALIVE
+    FGT -.-x|3. No route| DEAD
+    FGT -.->|4. diagnose traffictest -c| IPERF
+```
+
+##### Why dynamic speed test fails without a license (and what actually works)
+
+The **GUI Speed Test** button (`execute speed-test`) relies on Fortinet's cloud speed-test infrastructure, which requires valid FortiCare/FortiGuard registration. Without a license, automated GUI speed tests against Fortinet servers will not run.
+
+Two practical options work with **zero license**:
+
+1. **Built-in `iperf3` client on FortiOS (`diagnose traffictest`)** — there are no reliable permanent public `iperf3` servers inside Vietnam; nearest public test hosts are in Singapore (`speedtest.sin1.sg.leaseweb.net` or `sgp.proof.ovh.net`, ports `5201–5210`, resolve to IPv4 first with `execute ping`), or better, spin up a cheap VN VPS running `iperf3 -s -p 5201`:
+   ```text
+   diagnose traffictest client-intf wan2
+   diagnose traffictest server-intf wan2
+   diagnose traffictest port 5201
+   diagnose traffictest proto 0
+   diagnose traffictest run -c <iperf3-server-ip>
+   diagnose traffictest run -c <iperf3-server-ip> -R
+   ```
+   Caveat: `diagnose traffictest` runs on the FortiGate control-plane CPU (no NP6 offload), so it is fine for verifying 150M–500M ISP caps on an 800D, but will not measure line-rate ASIC throughput. Public `iperf3` servers only serve one client at a time and frequently report busy.
+
+2. **Real dynamic measurement behind the firewall** — run a scheduled `iperf3` (or `speedtest-cli`) container/VM behind `LAN`, policy-route its test traffic out one WAN member at a time (one source IP per WAN via SD-WAN manual rules), and push results to Prometheus/Zabbix.
+
+##### Fixing SD-WAN bandwidth reporting and weighted load balancing (FortiOS 7.2)
+
+After measuring real speeds, declare `inbandwidth`/`outbandwidth` (in kbps) on each WAN interface so `health-check` stops reporting `~1 Gbps` free capacity, then assign member `weight` (or `volume-ratio`) proportional to bandwidth (`500M : 150M : 150M` → `10 : 3 : 3`; measure `port3` first before setting its weight):
+
+```text
+config system interface
+    edit "wan2"
+        set inbandwidth 500000
+        set outbandwidth 500000
+    next
+    edit "wan1"
+        set inbandwidth 150000
+        set outbandwidth 150000
+    next
+    edit "port1"
+        set inbandwidth 150000
+        set outbandwidth 150000
+    next
+end
+
+config system sdwan
+    set load-balance-mode weight-based
+    config members
+        edit 2
+            set weight 10
+        next
+        edit 6
+            set weight 3
+        next
+        edit 3
+            set weight 3
+        next
+    end
+end
+```
+
+`set load-balance-mode weight-based` (and `measured-volume-based` using `set volume-ratio`) applies to the **implicit SD-WAN rule** on FortiOS 7.2. An explicit catch-all `config service` rule like `ALL_Lan` (`mode load-balance`) overrides it with `hash-mode=round-robin` — disable/remove the catch-all rule if you want weighted balancing via the implicit rule. Verify with `diagnose sys sdwan member`.
 
 ---
 
@@ -947,8 +1176,8 @@ show ip arp 192.168.1.223
 Designing a high-throughput, low-latency, and redundant virtualized networking and storage topology to support a vCenter-managed ESXi cluster, live VM migrations (vMotion), and clustered vSAN storage.
 
 ##### Problem / Scenario & Solution
-**Problem:** Maintaining consistent virtual port group configurations, security profiles, and link aggregation (LACP) across 7 ESXi cluster nodes while isolating latency-sensitive storage (vSAN) and migration (vMotion) traffic from production guest VM workloads.
-**Solution:** Configured a central **vSphere Distributed Switch (vDS)** across the 7 ESXi host cluster to eliminate port group configuration drift. Implemented **vSphere Standard Switches (vSS)** on individual hosts to isolate edge firewall interfaces (PfSense WAN/LAN). Established uplink redundancy using **LACP Link Aggregation (Active/Active)** over dual 10G/25G SFP+ physical ports (`vmnic0` and `vmnic1`). Configured dedicated VMkernel ports with **Jumbo Frames (MTU 9000)** for vSAN storage (VLAN 30) and vMotion (VLAN 20) to maximize throughput and minimize CPU overhead, while keeping the ESXi Management VMkernel on a separate VLAN at MTU 1500.
+**Problem:** Maintaining consistent virtual port group configurations, security profiles, and link aggregation (LACP) across a 4-host vCenter/vSAN cluster (with separate standalone hosts outside the cluster, e.g., for vGPU workloads) while isolating latency-sensitive storage (vSAN) and migration (vMotion) traffic from production guest VM workloads.
+**Solution:** Configured a central **vSphere Distributed Switch (vDS)** across the 4-host ESXi cluster to eliminate port group configuration drift. Implemented **vSphere Standard Switches (vSS)** on individual hosts to isolate edge firewall interfaces (PfSense WAN/LAN). Established uplink redundancy using **LACP Link Aggregation (Active/Active)** over dual 10G/25G SFP+ physical ports (`vmnic0` and `vmnic1`). Configured dedicated VMkernel ports with **Jumbo Frames (MTU 9000)** for vSAN storage (VLAN 30) and vMotion (VLAN 20) to maximize throughput and minimize CPU overhead, while keeping the ESXi Management VMkernel on a separate VLAN at MTU 1500.
 
 ##### Architecture Diagram
 ```mermaid
@@ -1450,6 +1679,92 @@ def analyze_onedrive_storage(access_token: str, user_upn: str, size_threshold_mb
             print(f" - {item.get('name')} ({file_mb:.2f} MB) -> {item.get('webUrl')}")
     else:
         print(f"[ERROR] Large file query failed. Code: {search_resp.status_code}, Body: {search_resp.text}")
+
+---
+
+#### 2.5. vSAN Hybrid Disk Group stuck on 32-bit layout with a ~32 TB drive
+
+On a 4-host vCenter / vSAN cluster, total storage was supposed to reflect a ~32 TB drive (`30,467,072 MB` visible to ESXi), yet vSAN only showed capacity under the old limit. Upgrading ESXi to `7.0.3 build-20328353` and updating `diskFormatVersion` to `15` did not fix it.
+
+##### What `vdq` actually showed
+
+```text
+[root@esxi-host-01:~] vmware -vl
+VMware ESXi 7.0.3 build-20328353
+VMware ESXi 7.0 Update 3
+
+[root@esxi-host-01:~] vdq -q
+# Boot/OS disk:   51200 MB    | 512e | Ineligible (Has partitions) — normal
+# Cache SSD:      1830784 MB  | 512n | IsSSD: 1 | IsCapacityFlash: 0 | In-use for VSAN
+# Capacity drive: 30467072 MB | 512e | IsSSD: 0 | IsCapacityFlash: 0 | In-use for VSAN
+
+[root@esxi-host-01:~] vdq -s -d naa.<capacity-disk>
+{
+   "numMappedDisks":    1,
+   "SSD:1":             0,
+   "isAllFlash:1":      0,
+   "diskFormatVersion": 15,
+   "diskgroupLayout":   "32 bit",
+   "clusterUUID":       "00000000-0000-0000-0000-000000000000"
+}
+```
+
+##### What this vSAN model actually is (vs. Broadcom docs)
+
+From the output above, this host runs **vSAN OSA Hybrid** (`isAllFlash: 0`), not All-Flash:
+
+| Item | This host | Broadcom / Dell reference |
+| --- | --- | --- |
+| Disk group makeup | 1 cache SSD (`1,830,784 MB`, `512n`) + 1 capacity disk (`30,467,072 MB`, `512e`) | vSAN OSA allows up to 5 disk groups/host and 7 capacity drives/disk group; vSAN 7.0 supports physical drives up to 32 TB |
+| Hybrid cache role | Single flash device (`IsSSD: 1`) | Hybrid splits cache **70% read cache / 30% write buffer**; sizing guideline is ≥ **10%** of *consumed* VM data (excluding FTT replicas). Raw ratio here is `1.83 / 30.47 ≈ 6.0%` — watch cache sizing if actual consumed data grows past ~18 TB |
+| Layout format | `diskFormatVersion: 15`, `diskgroupLayout: "32 bit"` | On `32-bit`, drives **≥ 16 TB** (dedup/compression off) or **≥ 4 TB** (on) trigger a Skyline Health warning and cannot contribute full capacity ([Dell KB 000439239](https://www.dell.com/support/kbdoc/en-us/000439239/vsan-convert-disk-group-layout-to-64-bit-for-16tb-plus-drives-to-enable-full-capacity)) |
+| `clusterUUID` | `00000000-0000-0000-0000-000000000000` | Cross-check with `esxcli vsan cluster get` — do not assume detachment from `vdq -s` alone |
+
+##### Why upgrading did not change `32 bit`
+
+Upgrading ESXi (`7.0.3`) and bumping the on-disk format (`diskFormatVersion: 15`) leaves existing disk-group metadata on `32 bit`. Converting to `64 bit` requires deleting and recreating the disk group on **vSAN 7.0 Update 2 or later** (`7.0.3` qualifies).
+
+```mermaid
+graph TD
+    classDef compute fill:#e8f5e9,stroke:#2e7d32,stroke-width:1px
+    classDef service fill:#f3e5f5,stroke:#8e24aa,stroke-width:2px
+    classDef firewall fill:#ffebee,stroke:#c62828,stroke-width:2px
+    classDef edge fill:#e1f5fe,stroke:#0288d1,stroke-width:2px
+
+    subgraph NOW["Current Hybrid Disk Group (32-bit)"]
+        CACHE["Cache SSD - 1,830,784 MB (512n, 70%R/30%W)"]:::service
+        CAP["Capacity Disk - 30,467,072 MB (512e)"]:::firewall
+        DG32["diskFormatVersion 15 / 32-bit layout"]:::firewall
+        CACHE --> DG32
+        CAP --> DG32
+    end
+
+    subgraph FIX["Convert to 64-bit (Dell KB 000439239)"]
+        S1["1. Evacuate Data"]:::edge
+        S2["2. Delete 32-bit Disk Group"]:::edge
+        S3["3. Add Disk Group (auto 64-bit on 7.0 U2+)"]:::edge
+        S1 --> S2 --> S3
+    end
+
+    DG32 -->|In-place upgrade stays 32-bit| S1
+    S3 --> DG64["64-bit layout - full 16 TB+ drive capacity"]:::compute
+```
+
+##### Fix procedure (per Dell KB 000439239 & Broadcom vSAN docs)
+
+1. Verify cluster membership and current layout:
+   ```bash
+   esxcli vsan cluster get
+   esxcli vsan storage list | grep -i "Layout"
+   ```
+2. In vSphere Client: **Cluster → Configure → vSAN → Disk Management**, pick the `32-bit` disk group, and run **Evacuate Data** (wait until complete; verify free space on the remaining hosts first).
+3. Delete the old `32-bit` disk group so legacy metadata is wiped.
+4. Click **Add Disk Group**, pair the `1,830,784 MB` SSD cache with the `30,467,072 MB` capacity drive. On vSAN 7.0 U2+, it is created as `64-bit` automatically.
+5. Optionally rebalance (`esxcli vsan storage rebalance start`), check **vSAN → Health**, verify `Layout: 64-bit`, and confirm usable total under **Cluster → Monitor → vSAN → Capacity**.
+
+##### References
+- [Dell KB 000439239 — Convert vSAN disk group layout to 64-bit for 16TB+ drives](https://www.dell.com/support/kbdoc/en-us/000439239/vsan-convert-disk-group-layout-to-64-bit-for-16tb-plus-drives-to-enable-full-capacity)
+- Broadcom TechDocs — *vSAN 7.0 Planning and Deployment* (Hybrid disk group limits: max 5 disk groups/host, max 7 capacity devices/group, 70/30 read/write cache split, ≥ 10% consumed capacity guideline, 32 TB max physical drive)
 
 ---
 

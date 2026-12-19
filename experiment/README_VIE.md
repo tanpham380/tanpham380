@@ -1,6 +1,6 @@
 ### 📌 Tổng quan (Overview)
 
-Thư mục này đóng vai trò là hồ sơ năng lực (portfolio) tổng hợp những kinh nghiệm thực tế của tôi trong thiết kế, triển khai và vận hành các giải pháp hạ tầng Mạng (Network), ảo hóa Hệ thống (System) và tự động hóa quy trình DevOps ở quy mô doanh nghiệp (production-grade).
+Thư mục này ghi lại các case thực tế về mạng (Network), ảo hóa (System/VMware) và DevOps mà tôi đã triển khai, debug và vận hành.
 
 ---
 
@@ -309,7 +309,7 @@ interface GigabitEthernet1/0/1
  udld port aggressive                      ! Bật UDLD (Chống đứt cáp 1 chiều)
 ```
 
-##### Battle-Tested Spanning Tree Diagnostics & Fiber Failover Safeguards (Quy trình Debug CLI & Khôi phục sự cố)
+##### Spanning Tree Diagnostics & Fiber Failover (Quy trình Debug CLI & Khôi phục sự cố)
 
 Khi xảy ra Layer 2 Loop hoặc bão broadcast (Broadcast Storm), CPU của switch sẽ tăng vọt lên 99-100%, bảng MAC di chuyển liên tục (MAC Flapping) khiến mạng bị nghẽn hoàn toàn. Dưới đây là các công cụ và quy trình xử lý thực tế trên terminal của Cisco Switch:
 
@@ -724,6 +724,306 @@ Firewall Rule: "Allow_HTTPS_to_Server"
 | **Destination NAT** | **Port Forwarding / DNAT** | Ánh xạ IP public và cổng dịch vụ vào IP private của máy chủ nội bộ. | Virtual IP Object (VIP) | NAT Rule: `Translated Dst = Server` |
 | **Port Address Translation** | **PAT / Overload** | Dịch chuyển nhiều IP nội bộ sang một IP public duy nhất bằng cách thay đổi cổng nguồn. | Ánh xạ port động tự động | Ánh xạ port động tự động |
 
+---
+
+#### 1.6. Bất thường MAC/IP: Thiết bị "nhảy" giữa hai IP (Proxy ARP & Stale ARP Cache)
+
+##### Use Case
+Chẩn đoán và xử lý sự cố sai lệch Layer 2/Layer 3 khi cùng một địa chỉ MAC được ghi nhận phía sau hai địa chỉ IP khác nhau trên các switch khác nhau, khiến `traceroute` nhảy sang một hop bất thường.
+
+##### Problem / Scenario & Solution
+**Bài toán:** Một địa chỉ MAC `0050.5680.13d7` được ghi nhận phía sau hai IP khác nhau trên hai core switch:
+- Trên `Core-SW-Secondary`, IP `192.168.1.223` ánh xạ tới MAC `0050.5680.13d7`.
+- Trên `Core-SW-HO`, IP `192.168.1.123` ánh xạ tới **cùng** MAC `0050.5680.13d7`, trong khi `192.168.1.223` ở đó lại ánh xạ tới một MAC **khác** là `0050.5680.ebc9`.
+- Khi chạy `traceroute 192.168.1.223` từ `Core-SW-Secondary`, gói tin lại nhảy sang hop `.123` thay vì `.223`.
+
+**Giải pháp:** Xác định nguyên nhân gốc do hành vi phản hồi của thiết bị sở hữu MAC. Khi `Core-SW-Secondary` gửi gói probe tới MAC `0050.5680.13d7`, thiết bị thực sự giữ MAC đó đang cấu hình IP `192.168.1.123` trên card mạng (như quan sát được trên `Core-SW-HO`). Khi nhận gói ICMP có `TTL=1`, thiết bị trả về ICMP *Time Exceeded* bằng **IP nguồn thật `192.168.1.123`**, vì vậy `traceroute` hiển thị hop 1 là `.123`.
+
+##### Sơ đồ Luồng Sự cố (Scenario Flow Diagram)
+```mermaid
+graph TD
+    classDef switch fill:#e1f5fe,stroke:#0288d1,stroke-width:2px;
+    classDef vm fill:#f3e5f5,stroke:#8e24aa,stroke-width:2px;
+    classDef action fill:#e8f5e9,stroke:#2e7d32,stroke-width:1px;
+
+    SW_SEC["Core-SW-Secondary<br/>(ARP cache: .223 → 0050.5680.13d7)"]:::switch
+    SW_HO["Core-SW-HO<br/>(ARP cache: .123 → 0050.5680.13d7)<br/>(.223 → 0050.5680.ebc9)"]:::switch
+
+    VM["VM Router/Firewall (VMware)<br/>MAC thật: 0050.5680.13d7<br/>IP cấu hình: 192.168.1.123<br/>Proxy ARP: ENABLED"]:::vm
+
+    ARP1["Core-SW-Secondary gửi ARP request cho 192.168.1.223"]:::action
+    Proxy["VM trả lời bằng Proxy ARP:<br/>trả về MAC của chính nó 0050.5680.13d7"]:::action
+    Probe["Core-SW-Secondary gửi probe (ICMP TTL=1) tới MAC 0050.5680.13d7"]:::action
+    TimeEx["VM trả lời ICMP Time Exceeded<br/>từ IP nguồn thật 192.168.1.123"]:::action
+
+    SW_SEC -->|Entry ARP cũ / Proxy ARP| VM
+    SW_HO -->|Entry ARP thật| VM
+    SW_SEC -->|1| ARP1
+    ARP1 -->|2| Proxy
+    Proxy -->|Cache MAC 0050.5680.13d7| SW_SEC
+    SW_SEC -->|3| Probe
+    Probe -->|4 ICMP TTL=1| VM
+    VM -->|"5 ICMP Time Exceeded (Src=.123)"| TimeEx
+    TimeEx -. "traceroute hop 1 hiện .123" .-> SW_SEC
+```
+
+##### Các nguyên nhân thực tế có thể gặp
+1. **Proxy ARP trên thiết bị `.123`:** Thiết bị tại `192.168.1.123` (thường là VM Router/Firewall trên VMware) đang bật **Proxy ARP**. Khi `Core-SW-Secondary` gửi ARP request cho `.223`, thiết bị `.123` trả lời bằng chính MAC `0050.5680.13d7`.
+2. **Stale ARP cache trên `Core-SW-Secondary`:** Bảng ARP giữ entry cũ (`Age = 176 min`) và chưa cập nhật sang MAC mới `0050.5680.ebc9`.
+3. **Trùng IP hoặc Alias IP:** Thiết bị mang MAC `0050.5680.13d7` được cấu hình nhiều secondary/virtual IP, gồm cả `.123` và `.223`.
+
+##### Các bước xử lý & kiểm chứng
+**Bước 1: Xóa ARP cache trên `Core-SW-Secondary` để học lại**
+```text
+clear ip arp 192.168.1.223
+clear ip arp 192.168.1.123
+```
+
+**Bước 2: Ping lại từ `Core-SW-Secondary` và kiểm tra MAC**
+```text
+ping 192.168.1.223
+show ip arp 192.168.1.223
+```
+
+##### Chi tiết Kỹ thuật (Technical Details)
+| Triệu chứng | Hành vi ghi nhận | Nguyên nhân gốc khả dĩ |
+| :--- | :--- | :--- |
+| Một MAC đứng sau 2 IP | `0050.5680.13d7` xuất hiện cho cả `.223` (`Core-SW-Secondary`) và `.123` (`Core-SW-HO`) | Proxy ARP hoặc gán Alias/Secondary IP |
+| Traceroute nhảy sang `.123` | ICMP Time Exceeded gửi từ `.123` | Thiết bị trả lời bằng IP nguồn thật đã cấu hình |
+| Entry MAC cũ | ARP `Age = 176 min` chưa làm mới | Stale ARP cache; cần xóa thủ công |
+| Xung đột IP | Một MAC phục vụ nhiều IP | Secondary/Virtual IP hoặc xung đột IP thực sự |
+
+---
+
+#### 1.7. Xử lý sự cố mất kết nối liên mạng (Inter-VLAN / Multi-Site) do Định tuyến bất đối xứng (Asymmetric Routing) trong hạ tầng Cisco Core – UniFi WiFi
+
+##### Use Case
+Khôi phục kết nối quản trị từ Core Switch trụ sở chính tới hệ thống UniFi AP (VLAN 9) tại chi nhánh trong hạ tầng Cisco Catalyst L2/L3 đa điểm mà không làm gián đoạn đồng loạt người dùng WiFi đang hoạt động.
+
+##### Problem / Scenario & Solution
+**Bài toán:** Từ `Core-SW-HO` (`192.168.1.x`) không thể ping tới dàn UniFi AP (`172.18.9.11`–`.23`) tại chi nhánh (`traceroute` dừng ở Hop 1 `192.168.1.10`), trong khi đứng trực tiếp trên `Core-SW-3750-HO` (`192.168.1.10`) lại ping thông `5/5`, và switch chi nhánh (`172.18.9.200`) nằm cùng VLAN 9 vẫn ping thông từ mọi VLAN. Kiểm tra ban đầu về cấu hình trunk, bảng MAC và ACL đều bình thường.
+
+Dùng **Extended Ping (`source`)** để cô lập nguyên nhân: mọi IP nguồn **cùng subnet `172.18.9.0/24`** (`172.18.9.1`, `172.18.9.200`) đều ping thông, còn mọi IP **khác subnet** (`192.168.1.10`, `172.18.144.x`, `192.168.208.1`) đều rớt `0/5`. Kiểm tra DHCP Superscope (VLAN 8 & 9 trên `192.168.1.252`) phát hiện **tồn tại 2 Gateway trong cùng VLAN 9**:
+- `172.18.9.1` — SVI trên `Core-SW-3750-HO` (định tuyến nội bộ).
+- `172.18.9.254` — `Secondary-GW` (Default Gateway được cấp qua DHCP Option 003 cho dàn AP).
+
+Điều này gây ra **Asymmetric Routing**: chiều đi từ `Core-SW-HO` qua `Core-SW-3750-HO` (`172.18.9.1`) đi thẳng L2 vào AP (bỏ qua `172.18.9.254`); chiều về AP đẩy gói Reply tới `172.18.9.254` và bị drop (Stateful Firewall drop do không có session chiều đi, hoặc thiếu Return Route).
+
+**Giải pháp:** Thống nhất một điểm định tuyến đối xứng duy nhất cho VLAN 9 (chấp nhận cửa sổ ngắn khi AP nhận lại DHCP lease):
+- **Option A:** Đổi DHCP Option 003 (Default Gateway) cho VLAN 9 về `172.18.9.1` để `Core-SW-3750-HO` làm Gateway thống nhất rồi route ra `Secondary-GW`.
+- **Option B:** Giữ `172.18.9.254` làm Gateway duy nhất, gỡ SVI `172.18.9.1` trên `Core-SW-3750-HO` và định tuyến cả 2 chiều qua `Secondary-GW`.
+
+Khi ép AP nhận lại IP/Gateway từ DHCP qua CLI (`shutdown` → chờ 10s → `no shutdown`), triển khai **cuốn chiếu từng port đơn lẻ**: test `Gi1/0/7` (AP `.13`) trước để kiểm chứng rồi mới thao tác tiếp trên `Gi1/0/5`, `Gi1/0/6`.
+
+##### Sơ đồ Kiến trúc (Luồng lỗi Asymmetric Routing)
+```mermaid
+graph TD
+    classDef edge fill:#e1f5fe,stroke:#0288d1,stroke-width:2px
+    classDef firewall fill:#ffebee,stroke:#c62828,stroke-width:2px
+    classDef service fill:#f3e5f5,stroke:#8e24aa,stroke-width:2px
+    classDef wan fill:#fff9c4,stroke:#fbc02d,stroke-width:1px
+    classDef compute fill:#e8f5e9,stroke:#2e7d32,stroke-width:1px
+    classDef branch fill:#efebe9,stroke:#4e342e,stroke-width:1px
+
+    subgraph HO["Trụ sở chính (HO) - L3 Core"]
+        CORE_HO["Core-SW-HO (192.168.1.x)"]:::edge
+        CORE_3750["Core-SW-3750-HO (Gi1/0/48: 192.168.1.10 / Vlan9: 172.18.9.1)"]:::edge
+        DHCP["DHCP Server (192.168.1.252 - Superscope VLAN 8, 9)"]:::service
+        SEC_GW["Secondary-GW (172.18.9.254 - DHCP Option 003)"]:::firewall
+    end
+
+    subgraph TRANSPORT["Trunk HO - Chi nhánh (RTT ~8-9 ms)"]
+        TRUNK["Trunk allowed vlan 9, 144"]:::wan
+    end
+
+    subgraph BR["Chi nhánh (Branch Site)"]
+        BR_SW["Branch-SW (Gi1/0/24 Uplink / Vlan9: 172.18.9.200 / Vlan144: 172.18.144.2)"]:::edge
+        APS["UniFi APs - VLAN 9 (.11, .12, .13, .23)"]:::branch
+        DROP["Reply bị DROP (Không có session chiều đi / thiếu Return Route)"]:::firewall
+    end
+
+    CORE_HO -->|1. Gói tin từ 192.168.1.x| CORE_3750
+    CORE_3750 -->|2. Đi qua SVI 172.18.9.1| TRUNK
+    TRUNK -->|3. L2 Trunk| BR_SW
+    BR_SW -->|4. Gi1/0/5, Gi1/0/7, Po2 - Native VLAN 9| APS
+    CORE_3750 -.->|ip helper-address| DHCP
+    APS ==>|5. Reply qua DHCP GW 172.18.9.254| SEC_GW
+    SEC_GW ==>|6. Drop do lệch đường về| DROP
+```
+
+##### So sánh Luồng Gói tin (Sequence)
+```mermaid
+sequenceDiagram
+    autonumber
+    participant HO as Core-SW-HO (192.168.1.x)
+    participant C3750 as Core-SW-3750-HO (172.18.9.1)
+    participant AP as UniFi AP (172.18.9.13)
+    participant GW as Secondary-GW (172.18.9.254)
+
+    Note over HO, GW: LUỒNG LỖI (Asymmetric Routing do 2 Gateway)
+    HO->>C3750: ICMP Echo Request (dst 172.18.9.13)
+    C3750->>AP: Chuyển thẳng L2 qua SVI 172.18.9.1 (bỏ qua Secondary-GW)
+    AP->>GW: ICMP Echo Reply đẩy về DHCP Option 003 (172.18.9.254)
+    GW--xHO: DROPPED (lệch stateful session / thiếu return route)
+
+    Note over HO, GW: LUỒNG ĐÚNG (Option A - Thống nhất Gateway 172.18.9.1)
+    HO->>C3750: ICMP Echo Request (dst 172.18.9.13)
+    C3750->>AP: Chuyển tiếp qua 172.18.9.1
+    AP-->>C3750: ICMP Echo Reply trả về đúng GW 172.18.9.1
+    C3750-->>HO: ICMP Echo Reply thông suốt (Symmetric)
+```
+
+##### Dữ liệu kiểm chứng thực tế (Diagnostic Evidence)
+| Nguồn test (Source) | Đích (Destination) | Kết quả | Ý nghĩa kỹ thuật |
+| :--- | :--- | :--- | :--- |
+| `Core-SW-HO` (`192.168.1.x`) | `172.18.9.13` (AP) | **FAIL (0/5)** | `traceroute` dừng tại Hop 1 (`192.168.1.10`) |
+| `Core-SW-3750-HO` (default `172.18.9.1`) | `172.18.9.13` (AP) | **PASS (5/5)** | Cùng subnet VLAN 9 — trả lời L2 trực tiếp không cần Gateway |
+| `Core-SW-3750-HO` (`src 192.168.1.10` / `vlan144` / `vlan208`) | `172.18.9.11`, `.13` (AP) | **FAIL (0/5)** | Khác subnet — AP đẩy Reply qua Gateway `172.18.9.254` bị rớt |
+| `Core-SW-3750-HO` (`src 192.168.1.10` / `vlan144`) | `172.18.9.200` (`Branch-SW`) | **PASS (5/5)** | Chứng minh L2/L3 Switch & Trunk sạch, không ACL/VACL |
+| `Branch-SW` (`src vlan 9` vs `src vlan 144`) | `172.18.9.13`, `.23` (AP) | **VLAN 9 PASS / VLAN 144 FAIL** | Khẳng định lỗi nằm ở chiều về (Gateway của dàn AP) |
+| `Core-SW-3750-HO` / `Branch-SW` SSH | `172.18.9.13` (TCP 22) | **Aborted: error status 0** | SSH client trên Cisco IOS đời cũ lệch thuật toán KEX/Cipher với firmware UniFi mới |
+
+##### Chi tiết Kỹ thuật (Technical Details)
+| Thành phần | Cấu hình / Trạng thái | Ràng buộc / Lý do |
+| :--- | :--- | :--- |
+| **Core L3 Switch (`Core-SW-3750-HO`)** | Cisco Catalyst 3750 (`Vlan 9: 172.18.9.1/24`, `Vlan 144: 172.18.144.1/24`, `Vlan 208: 192.168.208.1/24`) | Có SVI bypass trong VLAN 9 trong khi vẫn forward DHCP bằng `ip helper-address 192.168.1.252` |
+| **Branch Switch (`Branch-SW`)** | Uplink `Gi1/0/24` (trunk `9,144`), Default GW `172.18.145.254` | Cổng AP (`Gi1/0/5` `.11`, `Gi1/0/7` `.13`, `Po2` `.12`) cấu hình `native vlan 9` + `allowed vlan 9,144` |
+| **DHCP Superscope** | `192.168.1.252` (VLAN 8 & 9) | Cấp Option 003 trỏ `172.18.9.254`, xung đột với SVI `172.18.9.1` |
+| **Triển khai an toàn** | Bounce `Gi1/0/7` trước (`shutdown`, chờ 10s, `no shutdown`) | Kiểm chứng nhận lại IP/Gateway thành công trên 1 port trước khi áp dụng cho `Gi1/0/5`, `Gi1/0/6` |
+| **Xử lý SSH Legacy** | Dùng Jump Host/VM hiện đại trong VLAN quản trị | Catalyst 3750/2960 chỉ hỗ trợ SHA1/CBC cũ nên bị UniFi AP từ chối |
+
+##### Bài học kinh nghiệm rút ra (Key Takeaways)
+- **Ping mặc định dễ gây hiểu nhầm:** Luôn dùng **Extended Ping (`source`)** để mô phỏng đúng IP nguồn khi debug sự cố liên mạng.
+- **Tránh đặt 2 Gateway trong cùng một VLAN:** Rất dễ phát sinh Asymmetric Routing làm Stateful Firewall drop chiều về dù bảng route chiều đi đúng.
+- **Phân biệt hành vi Proxy ARP giữa các hệ điều hành:** Cisco IOS L2 switch có thể trả lời ping khác subnet nhờ Proxy ARP (gây cảm giác VLAN 9 đang thông), trong khi thiết bị Linux/UniFi AP bắt buộc cần Default Gateway chính xác.
+- **Tương thích SSH trên thiết bị Legacy:** Sử dụng Jump Host/PC/VM hiện đại cùng VLAN quản trị khi SSH sang UniFi AP/Linux đời mới thay vì SSH trực tiếp từ Catalyst đời cũ.
+
+---
+
+#### 1.8. Audit FortiGate-800D đa WAN: SD-WAN báo sai băng thông 1 Gbps, 2 PPPoE rớt và speedtest không license
+
+Tiếp quản con `FortiGate-800D` chạy đơn (`v7.2.13 build1762`), gánh 6 member WAN (`wan1` 150M, `wan2` 500M, `port1` 150M và 3 đường PPPoE ở `port2`, `port3`, `port4`), định tuyến các subnet nội bộ về Core L3 (`192.168.10.20`). Thiết bị không có bản quyền FortiGuard (`Web-filter`, `Antispam`, `Virus Outbreak Prevention` đều `Disable`, DB AV/IPS kẹt từ 2015–2018).
+
+##### Số liệu thực tế từ `diagnose`
+
+```text
+diagnose sys sdwan health-check
+  wan2  (500M)  : alive | loss 0.0% | lat 23.75 ms | jitter 0.11 ms | bw-up 994605 / bw-dw 928815 kbps
+  port1 (150M)  : alive | loss 2.0% | lat 27.32 ms | jitter 0.18 ms | bw-up 995837 / bw-dw 954670 kbps
+  port3 (PPPoE) : alive | loss 0.0% | lat 31.36 ms | jitter 1.12 ms | bw-up 994078 / bw-dw 913869 kbps
+  wan1  (150M)  : alive | loss 3.0% | lat 23.43 ms | jitter 0.32 ms | bw-up 991599 / bw-dw 932974 kbps
+  port2 (PPPoE) : dead  | loss 100%
+  port4 (PPPoE) : dead  | loss 100%
+
+get system performance status
+  CPU: 97% idle (2% softirq) | Mem: 28.9% used (8.18 GB total)
+  Traffic: 344 Mbps avg / 523 Mbps peak | Sessions: ~20,128 avg / 22,476 peak
+  NPU sessions: 0 avg / 0 max | nTurbo sessions: 0 avg / 0 max
+```
+
+3 điểm lỗi chính thấy ngay từ output:
+
+| Vấn đề | Dấu hiệu | Ảnh hưởng |
+| --- | --- | --- |
+| SD-WAN báo ảo ~1 Gbps băng thông trống | `wan1`/`port1` (150M) và `wan2` (500M) đều hiện `bw-up/dw` ~914–996 Mbps vì link vật lý đàm phán `1000Mbps` và chưa khai báo `inbandwidth`/`outbandwidth` | SD-WAN không phân biệt được đường 150M với 500M; `ALL_Lan` đang chạy `round-robin` không weight |
+| 2 đường PPPoE chết | `port2` và `port4` đều `status: down` (loss 100%); SD-WAN rule `5` (`priority-members 7` = `port4`) báo `Service disabled caused by no outgoing path` | Traffic ép qua `port4` không đi ra được; VIP bind vào `port2` chết theo |
+| 0 session chạy NPU offload | Policy `11` (`LAN -> virtual-wan-link`) để `auto-asic-offload disable`; `NPU sessions: 0` dù traffic 344–523 Mbps | Toàn bộ session nhân viên chạy bằng CPU thay vì NP6 ASIC (CPU hiện vẫn rảnh 97%, nhưng bỏ phí ASIC) |
+
+Các mục vệ sinh cấu hình khác cần dọn:
+- `wan1` bật `https` trên WAN, `port6` (`role wan`) bật `http`/`https`/`ssh`, `LAN` bật `http`.
+- Rule inbound để `service "ALL"`, `srcaddr "all"` đang mở thẳng TCP `3306` (database) và SSH `22222 -> 22` (lại bật `set nat enable`, làm server mất IP thật của client trong log).
+- SD-WAN rule `3` và `4` trùng nhau hoàn toàn (cùng trỏ tới API đối tác và `whatismyipaddress.com`).
+- Static route `192.168.10.0/24 via 192.168.10.20` bị route Connected của `LAN` (`192.168.10.10/24`) đè.
+
+```mermaid
+graph TD
+    classDef edge fill:#e1f5fe,stroke:#0288d1,stroke-width:2px
+    classDef firewall fill:#ffebee,stroke:#c62828,stroke-width:2px
+    classDef wan fill:#fff9c4,stroke:#fbc02d,stroke-width:1px
+    classDef service fill:#f3e5f5,stroke:#8e24aa,stroke-width:2px
+
+    CORE["Core L3 Switch (192.168.10.20)"]:::edge
+    FGT["FortiGate-800D (v7.2.13, standalone, 0 NPU sessions)"]:::firewall
+
+    subgraph ALIVE["WAN đang sống (4/6 - round-robin)"]
+        W2["wan2 - 500M (0% loss)"]:::wan
+        W1["wan1 - 150M (3% loss)"]:::wan
+        P1["port1 - 150M (2% loss)"]:::wan
+        P3["port3 - PPPoE (0% loss)"]:::wan
+    end
+
+    subgraph DEAD["WAN đang chết (2/6 - 100% loss)"]
+        P2["port2 - PPPoE (down)"]:::firewall
+        P4["port4 - PPPoE (down)"]:::firewall
+    end
+
+    IPERF["Server iperf3 tự dựng (TCP 5201)"]:::service
+
+    CORE -->|1. LAN 192.168.10.10| FGT
+    FGT -->|2. round-robin không weight| ALIVE
+    FGT -.-x|3. Mất đường ra| DEAD
+    FGT -.->|4. diagnose traffictest -c| IPERF
+```
+
+##### Speedtest động khi không có bản quyền FortiGuard
+
+Nút **Speed Test** trên GUI (`execute speed-test`) phụ thuộc server/dịch vụ FortiGuard — không có license thì không chạy được tự động theo cloud của Fortinet.
+
+2 cách chạy thực tế **không cần license**:
+
+1. **Dùng `iperf3` tích hợp sẵn (`diagnose traffictest`)** — hiện hiếm có server `iperf3` công cộng cố định ngay tại Việt Nam; lựa chọn công cộng gần nhất là Singapore (`speedtest.sin1.sg.leaseweb.net` hoặc `sgp.proof.ovh.net`, port `5201–5210`, resolve ra IPv4 trước bằng `execute ping`), hoặc ổn định hơn là tự dựng 1 VPS Việt Nam chạy `iperf3 -s -p 5201`:
+   ```text
+   diagnose traffictest client-intf wan2
+   diagnose traffictest server-intf wan2
+   diagnose traffictest port 5201
+   diagnose traffictest proto 0
+   diagnose traffictest run -c <iperf3-server-ip>
+   diagnose traffictest run -c <iperf3-server-ip> -R
+   ```
+   `diagnose traffictest` chạy bằng CPU control-plane (không offload NP6), nên dùng đo gói 150M–500M trên 800D thì được, nhưng không đại diện throughput tối đa của ASIC. Server `iperf3` công cộng chỉ nhận 1 client mỗi lần nên dễ báo bận.
+
+2. **Đo thật từ VM/container sau firewall** — chạy `iperf3` hoặc `speedtest-cli` theo lịch trên 1 VM sau `LAN`, tạo SD-WAN rule ép từng IP/port đo ra riêng từng WAN member, rồi đẩy kết quả về Prometheus/Zabbix.
+
+##### Khai báo băng thông thật và chia tải theo weight (FortiOS 7.2)
+
+Sau khi đo được tốc độ thực tế, khai báo `inbandwidth`/`outbandwidth` (đơn vị kbps) trên từng interface WAN để `health-check` hết báo ảo `~1 Gbps`, rồi gán `weight` tương ứng theo tỷ lệ gói (`500M : 150M : 150M` → `10 : 3 : 3`; đo `port3` xong mới gán weight cho `port3`):
+
+```text
+config system interface
+    edit "wan2"
+        set inbandwidth 500000
+        set outbandwidth 500000
+    next
+    edit "wan1"
+        set inbandwidth 150000
+        set outbandwidth 150000
+    next
+    edit "port1"
+        set inbandwidth 150000
+        set outbandwidth 150000
+    next
+end
+
+config system sdwan
+    set load-balance-mode weight-based
+    config members
+        edit 2
+            set weight 10
+        next
+        edit 6
+            set weight 3
+        next
+        edit 3
+            set weight 3
+        next
+    end
+end
+```
+
+Trên FortiOS 7.2, `set load-balance-mode weight-based` (cũng như `measured-volume-based` với `set volume-ratio`) áp dụng cho **implicit SD-WAN rule**. Rule bắt tất cả kiểu `ALL_Lan` (`mode load-balance`) sẽ đè lên bằng `hash-mode=round-robin` — muốn chia tải theo `weight` thì tắt/bỏ rule `ALL_Lan` bắt tất cả để traffic rơi vào implicit rule. Kiểm chứng lại bằng `diagnose sys sdwan member`.
+
+---
+
 ### 2. Hạ tầng Hệ thống & Ảo hóa (System & Virtualization Infrastructure)
 
 #### 2.1. Thiết kế Switch Phân phối ảo (vDS) & Lưu trữ vSAN Tập trung (Enterprise vDS & vSAN Clustered Storage)
@@ -732,8 +1032,8 @@ Firewall Rule: "Allow_HTTPS_to_Server"
 Thiết kế cấu trúc liên kết mạng ảo hóa và lưu trữ dự phòng, băng thông cao và độ trễ thấp để hỗ trợ cụm ESXi do vCenter quản lý, di chuyển máy ảo động (vMotion) và lưu trữ vSAN dạng cụm.
 
 ##### Problem / Scenario & Solution
-**Bài toán:** Duy trì tính nhất quán của cấu hình virtual port group, hồ sơ bảo mật (security profiles) và gộp liên kết (LACP) trên 7 host ESXi trong khi vẫn cô lập lưu lượng nhạy cảm với độ trễ (vSAN) và lưu lượng migration (vMotion) khỏi các workload VM sản xuất.
-**Giải pháp:** Cấu hình switch phân phối ảo trung tâm **vSphere Distributed Switch (vDS)** trên cụm 7 host ESXi để loại bỏ hiện tượng cấu hình sai lệch (drift). Triển khai switch ảo tiêu chuẩn **vSphere Standard Switch (vSS)** trên từng host riêng lẻ để cô lập các interface firewall biên (pfSense WAN/LAN). Thiết lập tính dự phòng đường truyền bằng cách sử dụng **gộp liên kết LACP (Active/Active)** qua các cổng vật lý 10G/25G SFP+ song song (`vmnic0` và `vmnic1`). Cấu hình VMkernel port chuyên dụng với **Jumbo Frames (MTU 9000)** cho lưu lượng lưu trữ vSAN (VLAN 30) và vMotion (VLAN 20) để tối đa hóa thông lượng và giảm thiểu tải CPU của host, đồng thời giữ VMkernel quản lý ESXi (Management) trên một VLAN riêng với MTU 1500.
+**Bài toán:** Duy trì tính nhất quán của cấu hình virtual port group, hồ sơ bảo mật (security profiles) và gộp liên kết (LACP) trên cụm vCenter/vSAN 4 host (ngoài ra còn các host độc lập bên ngoài cụm, ví dụ chạy vGPU) trong khi vẫn cô lập lưu lượng nhạy cảm với độ trễ (vSAN) và lưu lượng migration (vMotion) khỏi các workload VM sản xuất.
+**Giải pháp:** Cấu hình switch phân phối ảo trung tâm **vSphere Distributed Switch (vDS)** trên cụm ESXi 4 host để loại bỏ hiện tượng cấu hình sai lệch (drift). Triển khai switch ảo tiêu chuẩn **vSphere Standard Switch (vSS)** trên từng host riêng lẻ để cô lập các interface firewall biên (pfSense WAN/LAN). Thiết lập tính dự phòng đường truyền bằng cách sử dụng **gộp liên kết LACP (Active/Active)** qua các cổng vật lý 10G/25G SFP+ song song (`vmnic0` và `vmnic1`). Cấu hình VMkernel port chuyên dụng với **Jumbo Frames (MTU 9000)** cho lưu lượng lưu trữ vSAN (VLAN 30) và vMotion (VLAN 20) để tối đa hóa thông lượng và giảm thiểu tải CPU của host, đồng thời giữ VMkernel quản lý ESXi (Management) trên một VLAN riêng với MTU 1500.
 
 ##### Sơ đồ Kiến trúc (Architecture Diagram)
 ```mermaid
@@ -1235,6 +1535,92 @@ def analyze_onedrive_storage(access_token: str, user_upn: str, size_threshold_mb
             print(f" - {item.get('name')} ({file_mb:.2f} MB) -> {item.get('webUrl')}")
     else:
         print(f"[LỖI] Truy vấn tệp lớn thất bại. Code: {search_resp.status_code}, Phản hồi: {search_resp.text}")
+
+---
+
+#### 2.5. vSAN Hybrid vẫn kẹt layout 32-bit với ổ ~32 TB
+
+Trên cụm vCenter / vSAN 4 host, tính tổng ổ phải ra khoảng 32 TB (`30,467,072 MB` ESXi thấy), nhưng vSAN chỉ nhận dung lượng theo cấu hình cũ. Tôi nâng ESXi lên `7.0.3 build-20328353` và lên `diskFormatVersion: 15` rồi vẫn không nhận đủ.
+
+##### Output thực tế kiểm tra bằng `vdq`
+
+```text
+[root@esxi-host-01:~] vmware -vl
+VMware ESXi 7.0.3 build-20328353
+VMware ESXi 7.0 Update 3
+
+[root@esxi-host-01:~] vdq -q
+# Ổ boot ESXi:    51200 MB    | 512e | Ineligible (Has partitions) — bình thường
+# Cache SSD:      1830784 MB  | 512n | IsSSD: 1 | IsCapacityFlash: 0 | In-use for VSAN
+# Ổ capacity:     30467072 MB | 512e | IsSSD: 0 | IsCapacityFlash: 0 | In-use for VSAN
+
+[root@esxi-host-01:~] vdq -s -d naa.<capacity-disk>
+{
+   "numMappedDisks":    1,
+   "SSD:1":             0,
+   "isAllFlash:1":      0,
+   "diskFormatVersion": 15,
+   "diskgroupLayout":   "32 bit",
+   "clusterUUID":       "00000000-0000-0000-0000-000000000000"
+}
+```
+
+##### Mô hình vSAN thực tế đang chạy (đối chiếu tài liệu Broadcom)
+
+Nhìn output trên thì cụm này đang chạy **vSAN OSA Hybrid** (`isAllFlash: 0`), không phải All-Flash:
+
+| Mục | Thực tế trên host | Theo tài liệu Broadcom / Dell |
+| --- | --- | --- |
+| Cấu trúc disk group | 1 cache SSD (`1,830,784 MB`, `512n`) + 1 ổ capacity (`30,467,072 MB`, `512e`) | vSAN OSA tối đa 5 disk group/host, mỗi group tối đa 7 ổ capacity; vSAN 7.0 hỗ trợ ổ vật lý tối đa 32 TB |
+| Vai trò tầng cache | 1 ổ flash (`IsSSD: 1`) | Hybrid chia cache **70% read cache / 30% write buffer**; khuyến nghị ≥ **10%** dung lượng VM thực dùng (chưa tính FTT replica). Tỷ lệ thô ở đây là `1.83 / 30.47 ≈ 6.0%`, nên cần để ý nếu dữ liệu thực dùng vượt khoảng ~18 TB |
+| Layout metadata | `diskFormatVersion: 15`, `diskgroupLayout: "32 bit"` | Với layout `32-bit`, ổ **≥ 16 TB** (tắt dedup/compression) hoặc **≥ 4 TB** (bật) sẽ dính cảnh báo Skyline Health và không nhận đủ dung lượng ([Dell KB 000439239](https://www.dell.com/support/kbdoc/en-us/000439239/vsan-convert-disk-group-layout-to-64-bit-for-16tb-plus-drives-to-enable-full-capacity)) |
+| `clusterUUID` | `00000000-0000-0000-0000-000000000000` | Cần kiểm chứng thêm bằng `esxcli vsan cluster get`, không kết luận vội host bị tách cluster chỉ từ `vdq -s` |
+
+##### Vì sao upgrade xong vẫn là `32 bit`
+
+Nâng ESXi (`7.0.3`) và nâng `diskFormatVersion` (`15`) **chỉ nâng version tại chỗ, không đổi layout `32 bit` sang `64 bit`**. Muốn nhận đủ dung lượng ổ ≥ 16 TB thì bắt buộc phải xóa và tạo lại disk group trên **vSAN 7.0 Update 2 trở lên** (`7.0.3` đã đủ điều kiện).
+
+```mermaid
+graph TD
+    classDef compute fill:#e8f5e9,stroke:#2e7d32,stroke-width:1px
+    classDef service fill:#f3e5f5,stroke:#8e24aa,stroke-width:2px
+    classDef firewall fill:#ffebee,stroke:#c62828,stroke-width:2px
+    classDef edge fill:#e1f5fe,stroke:#0288d1,stroke-width:2px
+
+    subgraph NOW["Disk Group Hybrid hiện tại (32-bit)"]
+        CACHE["Cache SSD - 1,830,784 MB (512n, 70%R/30%W)"]:::service
+        CAP["Ổ Capacity - 30,467,072 MB (512e)"]:::firewall
+        DG32["diskFormatVersion 15 / 32-bit layout"]:::firewall
+        CACHE --> DG32
+        CAP --> DG32
+    end
+
+    subgraph FIX["Đổi sang 64-bit (Dell KB 000439239)"]
+        S1["1. Evacuate Data"]:::edge
+        S2["2. Xóa Disk Group 32-bit"]:::edge
+        S3["3. Tạo lại (tự thành 64-bit trên 7.0 U2+)"]:::edge
+        S1 --> S2 --> S3
+    end
+
+    DG32 -->|Upgrade tại chỗ vẫn 32-bit| S1
+    S3 --> DG64["64-bit layout - nhận đủ ổ ≥ 16 TB"]:::compute
+```
+
+##### Quy trình xử lý theo Dell KB 000439239 & tài liệu Broadcom
+
+1. Kiểm tra membership cluster và layout hiện tại:
+   ```bash
+   esxcli vsan cluster get
+   esxcli vsan storage list | grep -i "Layout"
+   ```
+2. Trong vSphere Client: **Cluster → Configure → vSAN → Disk Management**, chọn disk group `32-bit` rồi **Evacuate Data** (đợi chạy xong; kiểm tra trước dung lượng trống của các host còn lại).
+3. Xóa disk group `32-bit` cũ để bỏ metadata cũ.
+4. Bấm **Add Disk Group**, ghép lại cache SSD `1,830,784 MB` với ổ capacity `30,467,072 MB`. Trên vSAN 7.0 U2+, group mới tự động nhận `64-bit`.
+5. Nếu cần thì chạy `esxcli vsan storage rebalance start`, kiểm tra **vSAN → Health**, xác nhận `Layout: 64-bit` và xem lại tổng dung lượng ở **Cluster → Monitor → vSAN → Capacity**.
+
+##### Tài liệu tham chiếu
+- [Dell KB 000439239 — Convert vSAN disk group layout to 64-bit for 16TB+ drives](https://www.dell.com/support/kbdoc/en-us/000439239/vsan-convert-disk-group-layout-to-64-bit-for-16tb-plus-drives-to-enable-full-capacity)
+- Broadcom TechDocs — *vSAN 7.0 Planning and Deployment* (giới hạn hybrid: tối đa 5 disk group/host, 7 ổ capacity/group, cache 70/30 read/write, khuyến nghị ≥ 10% dung lượng thực dùng, tối đa 32 TB/ổ vật lý)
 
 ---
 
