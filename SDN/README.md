@@ -4,11 +4,13 @@ This folder contains the SDN (Software Defined Networking) project by Pham Thanh
 
 ## Overview Structure
 
+- `REPORT_SUMMARY.md` - Searchable Markdown summary of the canonical capstone report (`Report/CP_Report_ver5.pdf`).
 - `configure/` - Configuration files and notes (Keepalived, HA configs, DNS hosts, Kubernetes show outputs, YAML samples).
 - `DevCode/` - Source code for the project, including Python scripts, network policy examples, and the `capstone/` folder with main tasks.
   - `DevCode/capstone/` - Set of scripts: `01_*`..`04_*` (network policy exercises), `import-kubernetes.py`, `export_nodes_in_cluster.py`, `policy-blockping.yaml`...
 - `test/` - Test scripts (e.g., `test.py`, `viewpod.py`, `network_policy.yaml`).
-- `Flowchart/`, `Image/`, `Report/`, `Slide/`, `video/` - Project artifacts: flowcharts, images, slides, reports, demo videos.
+- `Flowchart/` - Mermaid flowcharts ([Flowchart/README.md](./Flowchart/README.md)) converted from the original PDFs, plus PNG exports.
+- `Image/`, `Report/`, `Slide/`, `video/` - Project artifacts: images, slides, canonical report (`CP_Report_ver5.pdf`), demo videos.
 
 ## Project Objectives
 
