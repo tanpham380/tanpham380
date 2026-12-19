@@ -40,7 +40,10 @@ cv:
           - Deployed and administered VMware Horizon (VDI) with vGPU to serve dedicated AI workloads (vLLM, SGLang).
           - Tuned vSAN storage and VMware Distributed Switch networking for performance and high availability.
           - Kept .NET applications stable across a mixed Windows Server, Ubuntu, and Debian estate.
-          - "Technologies: VMware vSphere 7.0 (ESXi, vCenter), vSAN, Horizon, Docker, Portainer, Traefik, NAS, Dell PowerEdge, HP ProLiant."
+          - Isolated and resolved inter-VLAN/multi-site connectivity loss across branch UniFi APs (VLAN 9) using extended source-IP pings, tracing the root cause to asymmetric routing from dual active gateways (172.18.9.1 SVI vs. 172.18.9.254 DHCP Option 003).
+          - Verified L2/L3 trunking, MAC learning, and ACL health across Cisco Catalyst core/branch switches while separating Proxy ARP behavior on IOS switches from strict default-gateway requirements on Linux-based UniFi APs.
+          - Standardized single-gateway symmetric routing options and executed staged single-port DHCP lease refreshes (shutdown / 10s / no shutdown) to validate recovery safely before broader rollout; documented legacy IOS SSH cipher limitations for jump-host access.
+          - "Technologies: VMware vSphere 7.0 (ESXi, vCenter), vSAN, Horizon, Docker, Portainer, Traefik, NAS, Cisco Catalyst, UniFi, Dell PowerEdge, HP ProLiant."
       - company: Huong Nghiep A Au
         position: Network Engineer Intern
         start_date: 2022-08

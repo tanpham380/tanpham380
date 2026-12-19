@@ -35,12 +35,15 @@ cv:
         location: Hồ Chí Minh
         highlights:
           - Quản lý và vận hành hệ thống ảo hóa on-premise trên VMware vSphere 7.0, gồm cụm 4+ ESXi host và các host độc lập với hơn 25 máy ảo.
-          - Thiết kế và triển khai nền tảng container hóa bằng Docker & Docker Compose, tự động hóa triển khai và quản lý vòng đời ứng dụng qua Portainer và Traefik, giảm đáng kể thời gian cấu hình thủ công.
+          - Thiết kế và triển khai nền tảng container hóa bằng Docker & Docker Compose, tự động hóa triển khai và quản lý vòng đời ứng dụng qua Portainer và Traefik, giảm thời gian cấu hình thủ công.
           - Quản trị hệ thống lưu trữ NAS, triển khai sao lưu và phục hồi theo chiến lược 3-2-1 (local, cloud, off-site) để đảm bảo toàn vẹn dữ liệu.
           - Triển khai và quản lý VMware Horizon (VDI) cùng vGPU phục vụ các máy chủ AI chuyên dụng (vLLM, SGLang).
           - Cấu hình và tối ưu vSAN cùng hạ tầng mạng ảo (VMware Distributed Switch) nhằm đảm bảo hiệu năng và tính sẵn sàng cao.
           - Đảm bảo vận hành ổn định cho ứng dụng .NET trên môi trường đa hệ điều hành (Windows Server, Ubuntu, Debian).
-          - "Công nghệ sử dụng: VMware vSphere 7.0 (ESXi, vCenter), vSAN, Horizon, Docker, Portainer, Traefik, NAS, Dell PowerEdge, HP ProLiant."
+          - Khoanh vùng và xử lý sự cố mất kết nối liên mạng (Inter-VLAN/Multi-Site) tới hệ thống UniFi AP (VLAN 9) bằng Extended Ping theo IP nguồn, xác định nguyên nhân gốc là Asymmetric Routing do tồn tại đồng thời 2 gateway (172.18.9.1 SVI và 172.18.9.254 DHCP Option 003).
+          - Kiểm chứng đường trunk L2/L3, bảng MAC và ACL trên hệ thống Cisco Catalyst, phân biệt hành vi Proxy ARP trên switch IOS với yêu cầu Default Gateway nghiêm ngặt trên thiết bị Linux/UniFi AP.
+          - Chuẩn hóa phương án định tuyến đối xứng một gateway duy nhất và thực hiện làm mới DHCP lease cuốn chiếu từng port (shutdown / 10s / no shutdown) để giảm rủi ro gián đoạn; ghi nhận giải pháp Jump Host xử lý giới hạn SSH cipher trên IOS đời cũ.
+          - "Công nghệ sử dụng: VMware vSphere 7.0 (ESXi, vCenter), vSAN, Horizon, Docker, Portainer, Traefik, NAS, Cisco Catalyst, UniFi, Dell PowerEdge, HP ProLiant."
       - company: Hướng Nghiệp Á Âu
         position: Thực tập sinh kỹ sư mạng
         start_date: 2022-08
