@@ -28,7 +28,7 @@ Output levels:
 | Artifact | Destination | Hard limit |
 | --- | --- | --- |
 | Screenshot, exported diagram | `SDN/Image/` or `src/` | 500 KB — compress first |
-| Report PDF (canonical only) | `SDN/Report/` | 8 MB, one version |
+| Report PDF (canonical only) | `SDN/Report/` | 5 MB (ask first if larger), one version |
 | Demo video | external host, link from `SDN/README.md` | do not add new ones to git |
 | Slides | `SDN/Slide/` only if referenced | 10 MB |
 | Generated output (CV PDF, snake SVG) | `cv/`, `output` branch | regenerated, never hand-edited |

@@ -11,34 +11,35 @@ portfolio reads as a single document.
 ## Required section shape
 
 ```markdown
-### <N>. <Domain> — <Specific system>
+#### <N>.<M>. <Specific system / incident>
 
-#### Use Case
+##### Use Case
 One paragraph: who needed what, and why it mattered to the business.
 
-#### Problem / Scenario & Solution
+##### Problem / Scenario & Solution
 **Problem:** <constraint + failure mode, concretely>
 **Solution:** <what you designed, with the trade-off you accepted>
 
-#### Architecture Diagram
+##### Architecture Diagram
 ```mermaid
 graph TD
     ...
 ```
 
-#### Technical Details
+##### Technical Details
 | Component | Choice | Why |
 | --- | --- | --- |
 | ... | ... | ... |
 
-#### Outcome                 <!-- optional but preferred -->
+##### Outcome                 <!-- optional but preferred -->
 - measurable result, score, or lesson
 ```
 
 ## Procedure
 
-1. Confirm the domain section number — read the `###` headings in `experiment/README.md` and
-   continue the sequence (`### 4. …`).
+1. Confirm the domain (`### N.`) and case-study (`#### N.M.`) numbers — read both
+   `experiment/README.md` and `experiment/README_VIE.md`, then continue the sequence (e.g., `#### 1.8.`).
+2. Mirror every new case study in **both** `experiment/README.md` (EN) and `experiment/README_VIE.md` (VI).
 2. Fill **Use Case** and **Problem/Solution** from the user's notes. Every technology named must
    appear in a real config under `SDN/configure/`, `SDN/DevCode/`, or the description.
 3. Build the diagram via the `mermaid-architecture` skill (subgraph per site/layer, `classDef`
@@ -47,8 +48,11 @@ graph TD
    feature list ("kept L2 adjacency for DHCP broadcast", not "supports DHCP").
 5. If the claim is verifiable in this repo, link it relatively — for example a link to the
    `SDN/configure/` or `SDN/DevCode/` folder. Otherwise link externally.
-6. Re-read the `AGENTS.md` "Never invent" rule; leave `<!-- TODO: metric -->` rather than guessing.
-7. Update `SDN/README.md` only if the file layout changed.
+6. Follow `.agents/rules/05-human-voice.md`: separate what was **actually observed** from
+   **vendor procedures / options**, link primary vendor docs, never put redaction/policy notes or
+   `<!-- TODO -->` comments inside published prose, and ask in chat when a fact is missing.
+7. Re-read the `AGENTS.md` "Never invent" rule before saving.
+8. Update `SDN/README.md` only if the file layout changed.
 
 ## Checklist before saving
 

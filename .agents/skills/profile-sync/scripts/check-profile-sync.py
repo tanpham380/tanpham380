@@ -20,6 +20,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..",
 CV_FILES = ["cv/PhamThanhTan-ENG.yaml", "cv/PhamThanhTan-VIE.yaml"]
 README = "README.md"
 EXPERIMENT = "experiment/README.md"
+EXPERIMENT_VIE = "experiment/README_VIE.md"
 
 # Tokens that live in the README matrix and should therefore be reflected in the CV.
 MATRIX_TOKENS = [
@@ -65,14 +66,28 @@ def check_matrix_vs_cv() -> None:
 
 
 def check_case_study_numbering() -> None:
-    headings = re.findall(r"^### (\d+)\. ", read(EXPERIMENT), re.M)
-    if not headings:
-        notes.append("no numbered case-study headings found in experiment/README.md")
-        return
-    numbers = [int(h) for h in headings]
-    expected = list(range(numbers[0], numbers[0] + len(numbers)))
-    if numbers != expected:
-        problems.append(f"case-study numbering is not contiguous: {numbers}")
+    en_text = read(EXPERIMENT)
+    vi_text = read(EXPERIMENT_VIE) if os.path.exists(os.path.join(ROOT, EXPERIMENT_VIE)) else ""
+    for rel, text in ((EXPERIMENT, en_text), (EXPERIMENT_VIE, vi_text)):
+        if not text:
+            continue
+        headings = re.findall(r"^### (\d+)\. ", text, re.M)
+        if not headings:
+            notes.append(f"no numbered domain headings found in {rel}")
+            continue
+        numbers = [int(h) for h in headings]
+        expected = list(range(numbers[0], numbers[0] + len(numbers)))
+        if numbers != expected:
+            problems.append(f"{rel}: domain numbering is not contiguous: {numbers}")
+    if vi_text:
+        en_ids = re.findall(r"^#### (\d+\.\d+)\. ", en_text, re.M)
+        vi_ids = re.findall(r"^#### (\d+\.\d+)\. ", vi_text, re.M)
+        missing_in_vi = [i for i in en_ids if i not in vi_ids]
+        missing_in_en = [i for i in vi_ids if i not in en_ids]
+        if missing_in_vi:
+            problems.append(f"{EXPERIMENT_VIE}: missing case-study section(s) from EN: {missing_in_vi}")
+        if missing_in_en:
+            problems.append(f"{EXPERIMENT}: missing case-study section(s) from VI: {missing_in_en}")
 
 
 def check_relative_links() -> None:

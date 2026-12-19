@@ -12,7 +12,7 @@ Everything written here must be accurate, reproducible, and traceable to real wo
 | --- | --- | --- |
 | `README.md` | GitHub profile README (public face) | Keep structure: header → About → Skills Matrix → Featured Projects → Analytics → Connect |
 | `SDN/` | Capstone: SDN on Kubernetes (EVE-NG, HAProxy, Keepalived, NetworkPolicy) | Evidence lives here; `SDN/README.md` is the index |
-| `experiment/` | Long-form real-world case studies | One `###` section per case, see `case-study` skill |
+| `experiment/` | Long-form real-world case studies (EN + VI) | `### N.` per domain, `#### N.M.` per case, see `case-study` skill |
 | `pixel-html/` | Self-contained static page, served by GitHub Pages from `main` | Single file, no build step, no external JS deps |
 | `cv/` | RenderCV YAML sources, the `projects.yaml` manifest, generated PDFs | **Never hand-edit the PDFs**; the `Projects:` block is generated, everything else is manual |
 | `src/` | Images/badges used by the README | Reference via `raw.githubusercontent.com` |
@@ -41,13 +41,18 @@ python3 .agents/skills/profile-sync/scripts/check-profile-sync.py
   diagrams use English technical terms. Do not translate technology names or CLI output.
 - **Diagrams**: Mermaid only, `graph TD` / `sequenceDiagram`, with `classDef` colors and numbered
   edge labels (`-->|1. SIP Invite|`). No screenshots where a diagram is possible.
+- **Human voice (no AI notes)**: write as the engineer who debugged it — blunt, concrete, no hype
+  or textbook filler. Never insert redaction/policy disclaimers (`Note: hostnames anonymized...`,
+  `Lưu ý: ...`) into portfolio prose; redact silently and report changes in chat. Separate observed
+  CLI output from vendor procedures; never invent actions the author did not confirm. See
+  `.agents/rules/05-human-voice.md`.
 - **Claims**: every metric or achievement must be verifiable from this repo or an external link.
 - **Static vs generated**: the CV keeps hand-written facts; only `Projects:` is generated from
   `cv/projects.yaml`. Public repos and `experiment/` case studies *suggest* CV updates — they never
   add themselves. Never invent a project, a bullet, or a number to fill a gap.
   Never invent numbers, employers, dates, or certifications.
 - **Versioning artifacts**: large binary evidence (reports, videos, slides) is referenced, not
-  bloated. Before adding a new binary over 2 MB, ask whether it belongs in this repo.
+  bloated. Before adding a new binary over 5 MB, ask whether it belongs in this repo.
 - **Commit style**: Conventional Commits (`docs:`, `fix:`, `chore:`, `feat:`), subject ≤ 72 chars.
 
 ## Skills available in `.agents/skills/`

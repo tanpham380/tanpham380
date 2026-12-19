@@ -19,7 +19,7 @@ It reports, as `FAIL:` (exit 1) or `note:`:
 | Check | Meaning |
 | --- | --- |
 | matrix vs CV | a technology in the README Skills Matrix that no CV edition mentions |
-| case-study numbering | `### <n>.` headings in `experiment/README.md` are not contiguous |
+| case-study numbering & EN/VI parity | `### <n>.` domain headings in `experiment/README{,_VIE}.md` are contiguous and `#### <n>.<m>.` IDs match in both files |
 | relative links | a relative markdown link in any tracked `.md` file does not resolve |
 | CV parity | section counts differ, or a fixed fact (`8.4/10`, `7.38/10`, a date) is missing from one edition |
 | projects manifest | a project title declared in `cv/projects.yaml` is absent from one CV edition |

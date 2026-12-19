@@ -78,6 +78,9 @@ Install a skill by copying its folder — keep the folder name equal to the `nam
 | [skillmatic-ai/awesome-agent-skills](https://github.com/skillmatic-ai/awesome-agent-skills) | index of cross-tool skills | Discovery only |
 | [JackyST0/awesome-agent-skills](https://github.com/JackyST0/awesome-agent-skills) | curated list incl. Copilot/Cursor/Claude | Discovery only |
 | [rendercv/rendercv](https://github.com/rendercv/rendercv) | CV YAML schema + 9 themes | Powers `cv-builder` |
+| [blader/humanizer](https://github.com/blader/humanizer) | Anti-AI-writing patterns (`SKILL.md`, Wikipedia *Signs of AI writing*) | Distilled into `.agents/rules/05-human-voice.md` |
+| [conorbronsdon/avoid-ai-writing](https://github.com/conorbronsdon/avoid-ai-writing) | Portable `AGENTS.md` / `SKILL.md` rules to strip AI-isms | Cross-check for natural technical prose |
+| [haidrrrry/humanize-ai-writing](https://github.com/haidrrrry/humanize-ai-writing) | Prompt & rule mappings against stock AI tells | Reference for EN/VI writing polish |
 | [agents.md](https://agents.md/) | `AGENTS.md` spec + sample | Keeps root instructions portable |
 | [agentskills.io](https://agentskills.io/home) | `SKILL.md` open standard | Keeps skills portable |
 

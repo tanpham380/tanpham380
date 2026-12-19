@@ -11,7 +11,7 @@ description: "Apply when adding, moving, or deleting files — especially binari
 | --- | --- | --- |
 | Screenshot / diagram export | `SDN/Image/`, `src/` | ≤ 500 KB each |
 | Long-lived binary evidence (report, slide, video) | `SDN/Report/`, `SDN/Slide/`, `SDN/video/` | **ask first** if > 5 MB |
-| New case study prose | `experiment/README.md` (append a `###` section) | — |
+| New case study prose | `experiment/README.md` + `experiment/README_VIE.md` (`#### N.M.` under domain `### N.`) | — |
 | New demo code | `SDN/DevCode/<topic>/` | runnable, with a short README |
 | Generated output (CV PDF, snake SVG) | `cv/`, `output` branch | never hand-edited |
 

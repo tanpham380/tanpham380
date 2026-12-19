@@ -8,7 +8,8 @@ Reports (never modifies):
   - Mermaid fences without a preceding language tag
   - workflow files missing timeout-minutes or a pinned action version
 
-Exit code 1 if a blocking problem is found (binary > 5 MB or duplicate report set).
+Exit code 1 if a blocking problem is found (missing mermaid tag, unbalanced subgraph/end,
+empty node label, or unpinned CI action). Pass --strict to also fail on > 5 MB binary warnings.
 """
 from __future__ import annotations
 
@@ -123,8 +124,6 @@ def check_mermaid_structure() -> None:
                     f"{rel}: mermaid block #{idx} has {opens} 'subgraph' but {ends} 'end'"
                 )
             for ln in body:
-                if re.search(r'\[\s*\]', ln) or re.search(r'"[^"]*\b(?:-|:)[^"]*"\s*\]', ln):
-                    pass
                 if re.search(r'\[\s*\]', ln):
                     problems.append(f"{rel}: mermaid block #{idx} has an empty node label -> {ln}")
 

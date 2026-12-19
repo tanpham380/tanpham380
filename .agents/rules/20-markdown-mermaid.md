@@ -8,7 +8,7 @@ description: "Markdown and Mermaid authoring conventions for README, blog, and c
 
 ## Markdown
 
-- One H1 per file. Case-study sections inside `experiment/README.md` use `###`.
+- One H1 per file. Domain headings inside `experiment/README{,_VIE}.md` use `### N.`; case studies use `#### N.M.`.
 - Code fences always carry a language (`bash`, `yaml`, `python`, `mermaid`, `text`).
 - Links to repo files are relative (`./SDN/README.md`); links to images in `src/` use
   `https://raw.githubusercontent.com/tanpham380/tanpham380/main/src/<file>` so they render on npm,

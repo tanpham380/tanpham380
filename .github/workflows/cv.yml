@@ -5,12 +5,18 @@ on:
     branches: [main]
     paths:
       - "cv/**"
+      - "experiment/**"
+      - "SDN/**/*.md"
       - ".agents/skills/cv-builder/**"
+      - ".agents/skills/mermaid-architecture/**"
       - ".github/workflows/cv.yml"
   pull_request:
     paths:
       - "cv/**"
+      - "experiment/**"
+      - "SDN/**/*.md"
       - ".agents/skills/cv-builder/**"
+      - ".agents/skills/mermaid-architecture/**"
   schedule:
     # Weekly drift report: new public repos, archived repos, broken project links.
     - cron: "0 3 * * 1"
@@ -56,6 +62,9 @@ jobs:
 
       - name: Consistency check
         run: python3 .agents/skills/profile-sync/scripts/check-profile-sync.py
+
+      - name: Mermaid syntax check
+        run: python3 .agents/skills/mermaid-architecture/scripts/validate-mermaid.py experiment/README.md experiment/README_VIE.md SDN/README.md SDN/Flowchart/README.md
 
       - name: Report GitHub / experiment drift (advisory)
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

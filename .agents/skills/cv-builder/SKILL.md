@@ -86,7 +86,7 @@ The CV is photo-ready but ships **without** a photo, because a portrait is an id
 ## Theme and layout
 
 - `theme: engineeringresumes` — ATS-friendly, single column, no photo. Keep it.
-- Margins 0.6in, body 9.5pt. Adjust margins before shrinking the font below 9pt.
+- Margins `0.6in`, A4, body `8.6pt` (matching current EN/VI YAMLs so both editions stay ≤ 2 pages). Adjust margins or trim low-signal bullets before shrinking the font further.
 - Other valid themes if the user asks: `classic`, `sb2nov`, `harvard`, `moderncv`, `opal`, `ink`,
   `ember`. Changing the theme is a visual decision — show the result before committing.
 

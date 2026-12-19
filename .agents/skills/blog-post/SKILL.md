@@ -71,8 +71,7 @@ Ask at most 4 of these, then start writing:
 ```
 
 4. Verify with the `mermaid-architecture` skill before saving; broken diagrams are the #1 defect.
-5. Save to `experiment/README.md` (append) unless the user names another path. Do not create new
-   top-level folders.
+5. Save standalone drafts as a new file under `experiment/` (e.g., `experiment/<slug>.md` with one `# H1`), or convert into a `#### N.M.` subsection matching the `case-study` skill when appending to `experiment/README.md` + `experiment/README_VIE.md` (never append a second `# H1` to those files). Do not create new top-level folders.
 6. Report: title, word count, path, and the Mermaid blocks used.
 
 ## Anti-patterns

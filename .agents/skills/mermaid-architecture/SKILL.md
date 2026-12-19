@@ -87,7 +87,11 @@ sequenceDiagram
 3. Validate:
    - Structural check (always available, no Node needed):
      ```bash
-     python3 .agents/skills/repo-hygiene/scripts/repo-audit.py     # flags unbalanced subgraph/end
+     python3 .agents/skills/mermaid-architecture/scripts/validate-mermaid.py experiment/README.md experiment/README_VIE.md
+     ```
+   - Optional remote render check via `mermaid.ink`:
+     ```bash
+     python3 .agents/skills/mermaid-architecture/scripts/validate-mermaid.py --remote <file.md>
      ```
    - Visual check: paste into <https://mermaid.live> and confirm there is no red error panel.
    - If Node is installed, a CLI render also works:
